@@ -4,7 +4,7 @@ A [Ghost Proxifier](https://github.com/liliBestCoder) plugin: SSH tunnels and FR
 
 ## English
 
-A Ghost Proxifier plugin (built on the [Ghost Proxifier plugin SDK](https://github.com/liliBestCoder/ghost-plugin-sdk)) that keeps **SSH tunnels** (`-L` and `-R` forwards, over [russh](https://github.com/Eugeny/russh)) and **FRP client tunnels** (it manages an `frpc.exe` you supply) running. The connection to the SSH server or to frps is made **directly**, through **Ghost's active upstream node**, or through **a chosen Ghost node**. It runs **only inside Ghost** (1.3.0 or later), which checks its licence: you manage it from Ghost's plugin center. Started on its own, the program only says so and exits.
+A Ghost Proxifier plugin (built on the [Ghost Proxifier plugin SDK](https://github.com/liliBestCoder/ghost-plugin-sdk)) that keeps **SSH tunnels** (`-L` and `-R` forwards, over [russh](https://github.com/Eugeny/russh)) and **FRP client tunnels** (it runs frp's `frpc.exe`: the one in the package, or one you name) running. The connection to the SSH server or to frps is made **directly**, through **Ghost's active upstream node**, or through **a chosen Ghost node**. It runs **only inside Ghost** (1.3.0 or later), which checks its licence: you manage it from Ghost's plugin center. Started on its own, the program only says so and exits.
 
 **There is no proxy protocol code in this plugin.** For a via-node tunnel Ghost connects through the node and hands the connected socket over (permission `upstream.connect`); the plugin only moves bytes, and the node's address and credentials never leave Ghost.
 
@@ -16,12 +16,23 @@ This is a paid plugin. In Ghost it has a **7-day free trial**; after that it nee
 
 - Windows 10 1607 / Server 2016 or later, x64. No Visual C++ redistributable needed (static CRT).
 - Hosted: Ghost Proxifier **1.3.0 or later**; an older Ghost refuses the package.
-- FRP tunnels: `frpc.exe` **0.72.0 or later**, which you supply (the plugin neither ships nor downloads it).
+- FRP tunnels: the package includes frp 0.72.0's `frpc.exe` (see below, including what Microsoft Defender does with it); a tunnel can instead use an `frpc.exe` of your own, **0.72.0 or later**.
 
 ### Install
 
 - **Plugin center**: install it from the Store tab of Ghost's plugins page and confirm the permissions when enabling it: `upstream.connect` (open connections through your nodes), `ghost.egress` (open direct connections of its own: a tunnel with the direct egress) and `log.write` (write to Ghost's application log).
 - **Developer mode, local install**: turn on plugin developer mode in Ghost's settings, then use local install on the plugins page and pick `com.ghostproxifier.tunnels-<version>.gpkg` from a release. A local install skips the registry's signature checks -- only install packages you trust.
+
+### frpc in the package, and Microsoft Defender
+
+The package contains `frpc.exe` from frp 0.72.0 ([Apache-2.0](https://github.com/fatedier/frp/blob/dev/LICENSE)), unmodified: the file from `frp_0.72.0_windows_amd64.zip` of the [v0.72.0 release](https://github.com/fatedier/frp/releases/tag/v0.72.0). A release takes it only from a zip whose SHA-256 is `5197c1b69564089cdc229fc1260a0e25db1e722b1b7db45fe1542c3c43edf9ae`. An FRP tunnel whose frpc path is left empty uses this copy; you can instead give the full path of your own `frpc.exe`, 0.72.0 or later.
+
+**Microsoft Defender** with "Potentially unwanted app blocking" turned on detects frp as `PUA:Win32/FRProxy` -- frp is a tunnelling tool, and that category covers such programs. Then:
+
+- it may block the whole plugin package, so the plugin does not install at all -- SSH tunnels included;
+- or it quarantines `frpc.exe`, and an FRP tunnel that uses the plugin's copy shows `frpc_missing`.
+
+To let it through, allow this one detection; there is no need to turn off Defender or its PUA protection: **Windows Security → Virus & threat protection → Protection history → the `PUA:Win32/FRProxy` entry → Actions → Allow**. Then install the plugin again if it was blocked, and save a tunnel that stopped at `frpc_missing` again (it is not retried until then). Instead of allowing it, you can also give a tunnel the path of an `frpc.exe` of your own.
 
 ### Egress
 
@@ -63,7 +74,7 @@ A forward is `{"dir": "local", "listen": {addr, port}, "target": {host, port}}` 
 
 The plugin can run [frp](https://github.com/fatedier/frp)'s client for you: one `frpc.exe` per server (frps), started, watched and stopped with the plugin. They are in the same page.
 
-- **You bring `frpc.exe`**, version 0.72.0 or later, and give its full path on a local drive. The plugin does not contain it and never downloads it.
+- **`frpc.exe`**: leave the path empty to use the one in the plugin's package (frp 0.72.0, see above), or give the full path of your own on a local drive, version 0.72.0 or later. The plugin never downloads frpc.
 - **Proxies** open a service of this machine or its network on the server: `tcp`, `udp`, `http`, `https`, `stcp`, `xtcp`. The local target must be a **loopback or private IP address**, as for `-R`.
 - **Visitors** (`stcp`, `xtcp`) listen here and reach a proxy someone else registered under that name and secret. Their port cannot also be another visitor's or a `-L` forward's.
 - The connection to the server takes one of three egresses: direct, the active node, or a chosen node -- and through a node it is never retried directly. frpc itself only ever sees a loopback port of the plugin, which no other program can use. Hosted, a **direct** tunnel needs Ghost's `ghost.egress` permission.
@@ -78,7 +89,7 @@ They live in the same `tunnels.json`; frpc's own configuration and log are under
 | Request | Effect |
 |---|---|
 | `GET api/state` | `frp`: the tunnels with their status, each proxy and visitor, and counters; secrets only as "set" |
-| `POST api/frp` | a new tunnel: `name`, `frpcPath`, `server {host, port}`, `token`, `tls`, `egress`, `proxies`, `visitors` |
+| `POST api/frp` | a new tunnel: `name`, `frpcPath` (optional; empty or left out = the plugin's own frpc), `server {host, port}`, `token`, `tls`, `egress`, `proxies`, `visitors` |
 | `POST api/frp/<id>` | the whole tunnel, replaced; a `token` or `secret` left out keeps the stored one, `"token": ""` clears it |
 | `POST api/frp/<id>/enable`, `/disable`, `/delete` | |
 
@@ -92,13 +103,13 @@ A proxy is `{"name", "type", "local": {host, port}}` with `"remotePort"` (`tcp`,
 
 ### License
 
-The plugin's source code is not public. This repository carries its releases (`.gpkg`, `ghost-plugin.json`, `ghost-plugin.json.sig`), the developer public key `dev-public.b64` that Ghost checks them with, and the third-party notices ([THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)): nlohmann/json (MIT) and the Rust crates linked for SSH (russh and its dependencies).
+The plugin's source code is not public. This repository carries its releases (`.gpkg`, `ghost-plugin.json`, `ghost-plugin.json.sig`), the developer public key `dev-public.b64` that Ghost checks them with, and the third-party notices ([THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)): nlohmann/json (MIT), frp's `frpc.exe` (Apache-2.0) and the Rust crates linked for SSH (russh and its dependencies).
 
 ---
 
 ## 中文
 
-一个 Ghost Proxifier 插件（基于 [Ghost Proxifier 插件 SDK](https://github.com/liliBestCoder/ghost-plugin-sdk)）：保持 **SSH 隧道**（`-L`、`-R` 转发，基于 [russh](https://github.com/Eugeny/russh)）和 **FRP 客户端隧道**（管理一个由你自备的 `frpc.exe`）运行。连 SSH 服务器或 frps 的出口可以是**直连**、**Ghost 当前激活的上游节点**，或**指定的某个 Ghost 节点**。它**只在 Ghost（≥ 1.3.0）里运行**，由 Ghost 校验许可：在 Ghost 的插件中心里管理。单独启动时，程序只给出提示并退出。
+一个 Ghost Proxifier 插件（基于 [Ghost Proxifier 插件 SDK](https://github.com/liliBestCoder/ghost-plugin-sdk)）：保持 **SSH 隧道**（`-L`、`-R` 转发，基于 [russh](https://github.com/Eugeny/russh)）和 **FRP 客户端隧道**（运行 frp 的 `frpc.exe`：插件包里带的那一份，或你指定的一份）运行。连 SSH 服务器或 frps 的出口可以是**直连**、**Ghost 当前激活的上游节点**，或**指定的某个 Ghost 节点**。它**只在 Ghost（≥ 1.3.0）里运行**，由 Ghost 校验许可：在 Ghost 的插件中心里管理。单独启动时，程序只给出提示并退出。
 
 **本插件里没有任何代理协议代码。** 经节点的隧道由 Ghost 建好连接、把连好的 socket 交给本插件（权限 `upstream.connect`），本插件只搬字节，节点的地址与凭据从不离开 Ghost。
 
@@ -110,12 +121,23 @@ The plugin's source code is not public. This repository carries its releases (`.
 
 - Windows 10 1607 / Server 2016 或更新，x64。不需要 VC++ 运行库（静态链接）。
 - 托管运行：Ghost Proxifier **≥ 1.3.0**；更旧的 Ghost 会整包拒绝本插件。
-- FRP 隧道：`frpc.exe` **≥ 0.72.0**，由你自备（插件不附带，也不会下载）。
+- FRP 隧道：插件包里带着 frp 0.72.0 的 `frpc.exe`（见下文，含 Microsoft Defender 对它的处理）；隧道也可以改用你自己的 `frpc.exe`，**≥ 0.72.0**。
 
 ### 安装
 
 - **插件中心**：在 Ghost 的插件页「商店」里安装，启用时确认权限：`upstream.connect`（经你的节点开连接）、`ghost.egress`（自己开直连的连接：直连出口的隧道）与 `log.write`（写 Ghost 的应用日志）。
 - **开发者模式本地安装**：在 Ghost 设置里打开插件开发者模式，然后在插件页用本地安装，选 Release 里的 `com.ghostproxifier.tunnels-<版本>.gpkg`。本地安装的插件不经注册表签名校验，只装你信任的包。
+
+### 插件包里的 frpc 与 Microsoft Defender
+
+插件包里带着 frp 0.72.0 的 `frpc.exe`（[Apache-2.0](https://github.com/fatedier/frp/blob/dev/LICENSE)），未经修改：取自 [v0.72.0 发布](https://github.com/fatedier/frp/releases/tag/v0.72.0)的 `frp_0.72.0_windows_amd64.zip`。发版只从 SHA-256 为 `5197c1b69564089cdc229fc1260a0e25db1e722b1b7db45fe1542c3c43edf9ae` 的 zip 里取它。frpc 路径留空的 FRP 隧道用的就是这一份；你也可以填自己的 `frpc.exe` 的完整路径，版本 0.72.0 或更高。
+
+**Microsoft Defender** 开着「拦截可能不需要的应用」（PUA 拦截）时，会把 frp 判为 `PUA:Win32/FRProxy`——frp 是隧道工具，这一类程序正在该类别之内。这时：
+
+- 它可能拦下整个插件包，插件根本装不上——SSH 隧道也一样；
+- 或者把 `frpc.exe` 隔离，用插件自带 frpc 的 FRP 隧道显示 `frpc_missing`。
+
+要放行，只允许这一条检测即可，不需要关闭 Defender 或它的 PUA 防护：**Windows 安全中心 → 病毒和威胁防护 → 保护历史记录 → `PUA:Win32/FRProxy` 那一条 → 操作 → 允许**。之后，插件被拦过就重新安装；停在 `frpc_missing` 的隧道要重新保存一次（在那之前不会重试）。不想放行的话，也可以给隧道填你自己的 `frpc.exe` 的路径。
 
 ### 出口
 
@@ -157,7 +179,7 @@ Windows 防火墙会在第一次监听时弹框：**只允许「专用网络」*
 
 插件可以替你运行 [frp](https://github.com/fatedier/frp) 的客户端：每台服务器（frps）一个 `frpc.exe`，由插件启动、看护和停止。同样在管理页里管理。
 
-- **`frpc.exe` 由你自备**，版本 0.72.0 或更高，填它在本地磁盘上的完整路径。插件不附带，也不会下载它。
+- **`frpc.exe`**：路径留空即用插件包里带的那一份（frp 0.72.0，见上文），也可以填你自己的、在本地磁盘上的完整路径，版本 0.72.0 或更高。插件从不下载 frpc。
 - **代理**把本机或局域网里的服务开到服务器上：`tcp`、`udp`、`http`、`https`、`stcp`、`xtcp`。本地目标必须是**回环或私网 IP 地址**，与 `-R` 相同。
 - **访问者**（`stcp`、`xtcp`）在本机监听，连到别人用同一个名字和密钥登记的代理。它的端口不能与别的访问者或 `-L` 转发重复。
 - 连服务器的出口有三种：直连、激活节点或指定节点；经节点失败时绝不回落直连。frpc 自己只看得到插件开的一个回环端口，其他进程用不了这个端口。托管运行时，**直连**的隧道需要 Ghost 的 `ghost.egress` 权限。
@@ -172,7 +194,7 @@ Windows 防火墙会在第一次监听时弹框：**只允许「专用网络」*
 | 请求 | 作用 |
 |---|---|
 | `GET api/state` | `frp`：隧道及其状态、每个代理与访问者、计数；机密只显示「已设置」 |
-| `POST api/frp` | 新建隧道：`name`、`frpcPath`、`server {host, port}`、`token`、`tls`、`egress`、`proxies`、`visitors` |
+| `POST api/frp` | 新建隧道：`name`、`frpcPath`（可选；留空或不带即用插件自带的 frpc）、`server {host, port}`、`token`、`tls`、`egress`、`proxies`、`visitors` |
 | `POST api/frp/<id>` | 整条替换；不带 `token` 或 `secret` 时沿用已存的，`"token": ""` 清除它 |
 | `POST api/frp/<id>/enable`、`/disable`、`/delete` | |
 
@@ -186,4 +208,4 @@ Windows 防火墙会在第一次监听时弹框：**只允许「专用网络」*
 
 ### 许可
 
-插件源码不公开。本仓库存放它的发布（`.gpkg`、`ghost-plugin.json`、`ghost-plugin.json.sig`）、Ghost 用来校验它们的开发者公钥 `dev-public.b64`，以及第三方声明（[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)）：nlohmann/json（MIT），以及为 SSH 链接的 Rust 包（russh 及其依赖）。
+插件源码不公开。本仓库存放它的发布（`.gpkg`、`ghost-plugin.json`、`ghost-plugin.json.sig`）、Ghost 用来校验它们的开发者公钥 `dev-public.b64`，以及第三方声明（[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)）：nlohmann/json（MIT）、frp 的 `frpc.exe`（Apache-2.0），以及为 SSH 链接的 Rust 包（russh 及其依赖）。
